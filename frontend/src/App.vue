@@ -57,41 +57,79 @@
               <tr>
                 <th class="px-2 py-2 text-left text-slate-300">词根</th>
                 <th class="px-2 py-2 text-left text-slate-300">含义</th>
-                <th class="px-2 py-2 text-left text-cyan-400">英语</th>
-                <th class="px-2 py-2 text-left text-blue-400">法语</th>
-                <th class="px-2 py-2 text-left text-green-400">德语</th>
-                <th class="px-2 py-2 text-left text-orange-400">西班牙语</th>
-                <th class="px-2 py-2 text-left text-purple-400">俄语</th>
-                <th class="px-2 py-2 text-left text-yellow-400">拉丁语</th>
+                <th class="px-2 py-2 text-left text-slate-300">语系</th>
+                <th v-for="lang in tableLanguages" :key="lang" class="px-2 py-2 text-left" :style="{ color: langColor(lang) }">{{ lang }}</th>
+                <th class="px-2 py-2 text-center text-slate-300">对比台</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="cs in store.filteredCognates" :key="cs.root" class="border-t border-slate-700 hover:bg-slate-700">
+              <tr v-for="cs in store.filteredCognates" :key="cs.root + cs.family" class="border-t border-slate-700 hover:bg-slate-700">
                 <td class="px-2 py-1.5 font-mono text-slate-200 font-bold">{{ cs.root }}</td>
                 <td class="px-2 py-1.5 text-slate-400">{{ cs.meaning }}</td>
-                <td class="px-2 py-1.5 font-mono text-cyan-300">{{ cs.languages['英语'] || '—' }}</td>
-                <td class="px-2 py-1.5 font-mono text-blue-300">{{ cs.languages['法语'] || '—' }}</td>
-                <td class="px-2 py-1.5 font-mono text-green-300">{{ cs.languages['德语'] || '—' }}</td>
-                <td class="px-2 py-1.5 font-mono text-orange-300">{{ cs.languages['西班牙语'] || '—' }}</td>
-                <td class="px-2 py-1.5 font-mono text-purple-300">{{ cs.languages['俄语'] || '—' }}</td>
-                <td class="px-2 py-1.5 font-mono text-yellow-300">{{ cs.languages['拉丁语'] || '—' }}</td>
+                <td class="px-2 py-1.5">
+                  <span class="inline-flex items-center gap-1">
+                    <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: familyColor(cs.family) }"></span>
+                    <span class="text-slate-400">{{ familyName(cs.family) }}</span>
+                  </span>
+                </td>
+                <td v-for="lang in tableLanguages" :key="lang" class="px-2 py-1.5 font-mono" :style="{ color: cs.languages[lang] ? langColor(lang) : undefined }">
+                  {{ cs.languages[lang] || '—' }}
+                </td>
+                <td class="px-2 py-1.5">
+                  <div class="flex justify-center gap-1">
+                    <button :title="store.pinnedSet.has(store.rootKey(cs.root, cs.meaning)) ? '已固定，点击移除' : '固定到对比台下一空槽'"
+                      @click="togglePin(cs)"
+                      class="px-1.5 py-0.5 rounded border text-xs leading-none"
+                      :class="store.pinnedSet.has(store.rootKey(cs.root, cs.meaning))
+                        ? 'border-cyan-500 text-cyan-300 bg-cyan-500/10'
+                        : 'border-slate-600 text-slate-400 hover:border-cyan-500 hover:text-cyan-300'">
+                      {{ store.pinnedSet.has(store.rootKey(cs.root, cs.meaning)) ? '✓ 已固定' : '📌 固定' }}
+                    </button>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
+
+      <RootCompareDock />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import * as d3 from 'd3'
 import { useEtymologyStore, LANGUAGE_FAMILIES } from './store/etymology'
+import type { CognateSet } from './types'
+import { LANGUAGE_COLORS } from './mock/data'
+import RootCompareDock from './components/RootCompareDock.vue'
 
 const store = useEtymologyStore()
 const svgRef = ref<SVGSVGElement | null>(null)
 const COLORS: Record<string, string> = { ie: '#3b82f6', st: '#22c55e', aa: '#f59e0b', ural: '#8b5cf6' }
+
+// 对照表列：按语系定义顺序汇总所有出现过的语言
+const tableLanguages = computed(() => {
+  const seen = new Set<string>()
+  LANGUAGE_FAMILIES.forEach(f => f.languages.forEach(l => seen.add(l)))
+  return [...seen]
+})
+function familyName(id: string) {
+  return LANGUAGE_FAMILIES.find(f => f.id === id)?.name || id
+}
+function familyColor(id: string) {
+  return LANGUAGE_FAMILIES.find(f => f.id === id)?.color || '#64748b'
+}
+function langColor(lang: string) {
+  return LANGUAGE_COLORS[lang] || '#94a3b8'
+}
+function togglePin(cs: CognateSet) {
+  const key = store.rootKey(cs.root, cs.meaning)
+  if (store.pinnedSet.has(key)) store.unpinKey(key)
+  else store.pinCs(cs)
+}
 
 function drawGraph() {
   if (!svgRef.value) return
@@ -114,9 +152,12 @@ function drawGraph() {
       .on('start', (e, d: any) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y })
       .on('drag', (e, d: any) => { d.fx = e.x; d.fy = e.y })
       .on('end', (e, d: any) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null }))
-    .on('click', (_: any, d: any) => { store.selectedNode = d })
+    .on('click', (_: any, d: any) => {
+      store.selectedNode = d
+      if (d.language === 'Proto') store.pinRoot(d.word, d.meaning)
+    })
   node.append('circle')
-    .attr('r', (d: any) => d.language === 'Proto-IE' ? 12 : 7)
+    .attr('r', (d: any) => d.language === 'Proto' ? 12 : 7)
     .attr('fill', (d: any) => COLORS[d.family] || '#64748b')
     .attr('stroke', '#1e293b').attr('stroke-width', 1.5)
   node.append('text').attr('dy', -14).attr('text-anchor', 'middle').attr('font-size', 9).attr('fill', '#e2e8f0')

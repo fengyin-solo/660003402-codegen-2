@@ -15,3 +15,17 @@ export interface CognateSet {
 export interface LanguageFamily {
   id: string; name: string; color: string; languages: string[]; era: string
 }
+export interface LanguageBranch {
+  branch: string
+  languages: string[]
+}
+export interface FamilyDistributionEntry {
+  familyId: string
+  name: string
+  color: string
+  languages: { language: string; word: string }[]
+}
+export interface RootBranchView extends LanguageBranch {
+  attested: { language: string; word: string }[]
+  coverage: number
+}
